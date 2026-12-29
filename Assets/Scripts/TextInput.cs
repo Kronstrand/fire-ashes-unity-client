@@ -58,14 +58,12 @@ public class TextInput : MonoBehaviour
 
             if (userInput.Length >= 3)
             {
-                string sayCommand = userInput.Substring(0, 2).ToLower();
+                string command = userInput.Substring(0, 2).ToLowerInvariant();
+                if (command == "s " || command == "e ")
                 {
-                    if ($"s " == sayCommand)
-                    {
-                        userInputEcho = sayCommand.Substring(0, 1);
-                    }
+                    userInputEcho = command.Substring(0, 1);
                 }
-            }        
+            }
         }
 
         if (userInput == "")
