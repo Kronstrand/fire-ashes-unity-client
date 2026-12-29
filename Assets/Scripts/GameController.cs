@@ -28,9 +28,11 @@ public class GameController : MonoBehaviour
     [SerializeField] private TMP_Text targetHpLabel;
 
     public Queue<LoggedAction> IncommingActions = new Queue<LoggedAction>();
-    List<LoggedAction> actionLog = new List<LoggedAction>();
-    List<GameObject> ShownMoves = new List<GameObject>();
-    int lastActionsListIndex = 0;
+    private LoggedAction bufferedAction;
+    private LoggedAction pendingMenu;
+    private Transform currentMenu;
+    private TMP_Text[] currentColumns;
+    public bool InCombat { get; private set; }
     public bool AwaitingInput;
     public GameObject TextPrefab;
     public GameObject MovePrefab;
@@ -51,6 +53,10 @@ public class GameController : MonoBehaviour
     const string targetNameIdentifier = "$[setTargetName]";
     const string targetPanelEnable = "$[targetpanelenable]";
     const string targetPanelDisable = "$[targetpaneldisable]";
+    const string combatStart = "$[combatstart]";
+    const string combatEnd = "$[combatend]";
+    private static readonly Regex combatStateRegex = new Regex(
+        Regex.Escape(combatStart) + "|" + Regex.Escape(combatEnd));
     private static readonly Regex playerHpRegex = CreateHpRegex(hpIdentifier, "$[hpend]");
     private static readonly Regex targetHpRegex = CreateHpRegex(targetHpIdentifier, "$[targethpend]");
     private static readonly Regex playerNameRegex = CreateHpRegex(playerNameIdentifier, "$[setPlayerNameEnd]");
@@ -127,7 +133,6 @@ public class GameController : MonoBehaviour
                 AddDescriptionToActionLog(stringToAdd.Substring(0, possibleMoveIndex));
                 AddMoves(stringToAdd.Substring(possibleMoveIndex + possibleMovesIdentifier.Length));
             }
-            lastActionsListIndex = actionLog.Count - 1;
         }
         else
         {
@@ -161,29 +166,61 @@ public class GameController : MonoBehaviour
 
     private void QueueLoggedTextAction(string text)
     {
+        // Keep the HUD current even when the combat log is several turns behind.
+        if (text.Contains("$["))
+        {
+            text = ApplyUiCommands(text);
+            if (text.Length == 0)
+                return;
+        }
+
         if (IncommingActions.Count > 0)
         {
             LoggedAction lastLoggedAction = IncommingActions.Last();
             if (lastLoggedAction.AwaitingMoreText)
             {
-                // A UI update isn't the written reply to the player's choice.
-                if (ConsumeLeadingUiCommands(ref text))
-                    return;
-
                 lastLoggedAction.Text += text;
                 lastLoggedAction.AwaitingMoreText = false;
                 return;
             }
         }
-        IncommingActions.Enqueue(new LoggedAction(text, LogType.Text));
+        EnqueueNarration(new LoggedAction(text, LogType.Text));
     }
 
-    private void AddMoves(string stringToAdd)
+    private void EnqueueNarration(LoggedAction action)
     {
-        IncommingActions.Enqueue(
-            new LoggedAction(
-                stringToAdd,
-                LogType.Moves));
+        if (AwaitingInput)
+            action.BeforeMenu = currentMenu;
+        IncommingActions.Enqueue(action);
+    }
+
+    private void AddMoves(string moves)
+    {
+        if (AwaitingInput)
+            GrayActiveMove(Color.gray);
+
+        var menu = new LoggedAction(moves, LogType.Moves);
+        if (!InCombat)
+        {
+            AwaitingInput = false;
+            pendingMenu = menu;
+            IncommingActions.Enqueue(menu);
+            return;
+        }
+
+        AddContent(menu);
+        scroller.LockScrollBarToBottom();
+    }
+
+    private void AnchorPendingMessages()
+    {
+        // Reserve the position of earlier messages without creating empty UI rows.
+        foreach (var pending in IncommingActions)
+        {
+            if (pending.BeforeMenu == null)
+                pending.BeforeMenu = currentMenu;
+            pending.AwaitingMoreText = false;
+        }
     }
 
     private void AddImageToActionLog(string image)
@@ -196,8 +233,7 @@ public class GameController : MonoBehaviour
             if (prefab == null)
                 return;
 
-            IncommingActions.Enqueue(
-                new LoggedAction(prefabName, LogType.Image));
+            EnqueueNarration(new LoggedAction(prefabName, LogType.Image));
         }
     }
 
@@ -235,7 +271,9 @@ public class GameController : MonoBehaviour
                 AddMovesToThreeColumns(lines, columns);
             }
             AwaitingInput = true;
-            ShownMoves.Add(prefab);
+            currentMenu = prefab.transform;
+            currentColumns = columns;
+            AnchorPendingMessages();
         }
         else
         {
@@ -248,15 +286,8 @@ public class GameController : MonoBehaviour
                 content.transform,
                 false);
 
-        if (AwaitingInput && loggedAction.Type != LogType.Moves)
-        {
-            int secondToLastIndex = content.transform.childCount - 2;
-
-            if (secondToLastIndex >= 0)
-            {
-                prefab.transform.SetSiblingIndex(secondToLastIndex);
-            }
-        }
+        if (loggedAction.BeforeMenu != null)
+            prefab.transform.SetSiblingIndex(loggedAction.BeforeMenu.GetSiblingIndex());
     }
 
     private void addIndents(string[] lines, TMP_Text textField)
@@ -282,34 +313,31 @@ public class GameController : MonoBehaviour
 
     public void NegateActiveMove()
     {
-        for (int i = 0; i < ShownMoves.Count(); i++)
+        if (currentMenu != null && currentColumns[0].color != Color.gray)
         {
-            if (i == ShownMoves.Count() - 1) //last
-            {
-                if (ShownMoves[i].transform.Find("Column1").GetComponent<TMP_Text>().color == Color.gray)
-                    return;
-                ShownMoves[i].transform.Find("Column1").GetComponent<TMP_Text>().fontStyle = FontStyles.Strikethrough;
-                ShownMoves[i].transform.Find("Column2").GetComponent<TMP_Text>().fontStyle = FontStyles.Strikethrough;
-                ShownMoves[i].transform.Find("Column3").GetComponent<TMP_Text>().fontStyle = FontStyles.Strikethrough;
-            }
+            foreach (var column in currentColumns)
+                column.fontStyle = FontStyles.Strikethrough;
         }
-        int count = ShownMoves.Count;
-        ShownMoves = new List<GameObject> { ShownMoves[count - 1] };
+        ClearCurrentMenu();
+    }
+
+    public void ClearCurrentMenu()
+    {
+        pendingMenu = null;
+        currentMenu = null;
+        currentColumns = null;
     }
 
     public void GrayActiveMove(Color color)
     {
-        for (int i = 0; i < ShownMoves.Count(); i++)
-        {
-            if (i == ShownMoves.Count() - 1) //last
-            {
-                ShownMoves[i].transform.Find("Column1").GetComponent<TMP_Text>().color = color;
-                ShownMoves[i].transform.Find("Column2").GetComponent<TMP_Text>().color = color;
-                ShownMoves[i].transform.Find("Column3").GetComponent<TMP_Text>().color = color;
-            }
-        }
-        int count = ShownMoves.Count;
-        ShownMoves = new List<GameObject> { ShownMoves[count - 1] };
+        if (currentMenu == null)
+            return;
+
+        foreach (var column in currentColumns)
+            column.color = color;
+
+        if (color == Color.white)
+            AnchorPendingMessages();
     }
 
     private void AddFewMovesToColumns(string[] lines, TMP_Text[] columns)
@@ -389,52 +417,9 @@ public class GameController : MonoBehaviour
         return exceedsWidth;
     }
 
-    private bool ConsumeLeadingUiCommands(ref string text)
-    {
-        while (TryConsumeUiCommand(ref text))
-        {
-            if (text.Length == 0)
-                return true;
-        }
-        return false;
-    }
-
-    private bool TryConsumeUiCommand(ref string text)
-    {
-        if (string.IsNullOrEmpty(text) || text[0] != '$')
-            return false;
-
-        if (text.StartsWith(hpIdentifier, StringComparison.Ordinal))
-        {
-            ChangeHp(ref text);
-        }
-        else if (text.StartsWith(targetHpIdentifier, StringComparison.Ordinal))
-        {
-            ChangeTargetHp(ref text);
-        }
-        else if (text.StartsWith(playerNameIdentifier, StringComparison.Ordinal))
-        {
-            ApplyHpCommand(ref text, playerNameRegex, SetPlayerName);
-        }
-        else if (text.StartsWith(targetNameIdentifier, StringComparison.Ordinal))
-        {
-            ApplyHpCommand(ref text, targetNameRegex, SetTargetName);
-        }
-        else if (text.StartsWith(targetPanelEnable, StringComparison.Ordinal) ||
-                 text.StartsWith(targetPanelDisable, StringComparison.Ordinal))
-        {
-            ChangeTargetPanel(ref text);
-        }
-        else
-            return false;
-
-        return true;
-    }
-
     public void DisplayNextText()
     {
-        LoggedAction bufferedAction = actionLog.Where(l => !string.IsNullOrEmpty(l.Buffer)).FirstOrDefault();
-        if (bufferedAction != null)
+        if (!string.IsNullOrEmpty(bufferedAction?.Buffer))
         {
             if (!FastFarward)
             {
@@ -447,11 +432,6 @@ public class GameController : MonoBehaviour
                     int indexOfFastIdentifierEnd = bufferedAction.Buffer.IndexOf(fastIdentifierEnd);
                     bufferedAction.UIText.text += SubstringByIndex(bufferedAction.Buffer, fastIdentifier.Length, indexOfFastIdentifierEnd);
                     bufferedAction.Buffer = bufferedAction.Buffer.Substring(indexOfFastIdentifierEnd + fastIdentifierEnd.Length);
-                }
-                else if (TryConsumeUiCommand(ref bufferedAction.Buffer))
-                {
-                    lastRun = DateTime.Now;
-                    return;
                 }
                 //quit
                 else if (bufferedAction.Buffer.Length >= quitIdentifier.Length && bufferedAction.Buffer.Substring(0, quitIdentifier.Length) == quitIdentifier)
@@ -477,14 +457,6 @@ public class GameController : MonoBehaviour
             }
             else
             {
-                ChangeHp(ref bufferedAction.Buffer);
-                ChangeTargetHp(ref bufferedAction.Buffer);
-                if (bufferedAction.Buffer.Contains(playerNameIdentifier))
-                    ApplyHpCommand(ref bufferedAction.Buffer, playerNameRegex, SetPlayerName);
-                if (bufferedAction.Buffer.Contains(targetNameIdentifier))
-                    ApplyHpCommand(ref bufferedAction.Buffer, targetNameRegex, SetTargetName);
-                ChangeTargetPanel(ref bufferedAction.Buffer);
-
                 bufferedAction.UIText.text += bufferedAction.Buffer.Replace(fastIdentifier, "").Replace(fastIdentifierEnd,"");
                 bufferedAction.Buffer = "";
                 scroller.LockScrollBarToBottom();
@@ -498,22 +470,15 @@ public class GameController : MonoBehaviour
 
             LoggedAction loggedAction = IncommingActions.Dequeue();
 
-            // Apply leading UI updates in queue order before allocating a text row.
-            if (loggedAction.Type == LogType.Text && ConsumeLeadingUiCommands(ref loggedAction.Text))
-                return;
-
-            if (AwaitingInput)
-                actionLog.Insert(
-                    Math.Max(0, actionLog.Count - 2), 
-                    loggedAction);
-            else
-                actionLog.Add(loggedAction);
-               
-            AddContent(loggedAction);
-
+            // A cancellation or combat transition can retire a queued exploration menu.
             if (loggedAction.Type == LogType.Moves)
-                lastActionsListIndex = actionLog.Count - 1;
-
+            {
+                if (loggedAction != pendingMenu)
+                    return;
+                pendingMenu = null;
+            }
+            AddContent(loggedAction);
+            bufferedAction = loggedAction.Type == LogType.Text ? loggedAction : null;
             scroller.LockScrollBarToBottom();
             
             return;
@@ -527,39 +492,48 @@ public class GameController : MonoBehaviour
         return new Regex(Regex.Escape(start) + @"(?:([^$\r\n]*)" + Regex.Escape(end) + ")?");
     }
 
-    private void ChangeHp(ref string text)
+    private string ApplyUiCommands(string text)
     {
+        // Process state on receipt, before any following menu is scheduled.
+        text = combatStateRegex.Replace(text, match =>
+        {
+            bool entering = match.Value == combatStart;
+            if (InCombat != entering)
+            {
+                InCombat = entering;
+                AwaitingInput = false;
+                NegateActiveMove();
+            }
+            return string.Empty;
+        });
         if (text.Contains(hpIdentifier))
-            ApplyHpCommand(ref text, playerHpRegex, SetPlayerHP);
-    }
-
-    private void ChangeTargetHp(ref string text)
-    {
+            text = ApplyHpCommand(text, playerHpRegex, SetPlayerHP);
         if (text.Contains(targetHpIdentifier))
-            ApplyHpCommand(ref text, targetHpRegex, SetTargetHP);
+            text = ApplyHpCommand(text, targetHpRegex, SetTargetHP);
+        if (text.Contains(playerNameIdentifier))
+            text = ApplyHpCommand(text, playerNameRegex, SetPlayerName);
+        if (text.Contains(targetNameIdentifier))
+            text = ApplyHpCommand(text, targetNameRegex, SetTargetName);
+
+        return targetPanelRegex.Replace(text, match =>
+        {
+            targetHpPanel.SetActive(match.Value == targetPanelEnable);
+            return string.Empty;
+        });
     }
 
     public void SetPlayerName(string playerName) => playerHpLabel.text = playerName;
 
     public void SetTargetName(string targetName) => targetHpLabel.text = targetName;
 
-    private void ChangeTargetPanel(ref string text)
+    private static string ApplyHpCommand(string text, Regex pattern, Action<string> apply)
     {
-        text = targetPanelRegex.Replace(text, match =>
-        {
-            targetHpPanel.SetActive(match.Value == targetPanelEnable);
-            return string.Empty;
-        }, FastFarward ? -1 : 1);
-    }
-
-    private void ApplyHpCommand(ref string text, Regex pattern, Action<string> apply)
-    {
-        text = pattern.Replace(text, match =>
+        return pattern.Replace(text, match =>
         {
             if (match.Groups[1].Success)
                 apply(match.Groups[1].Value);
             return string.Empty;
-        }, FastFarward ? -1 : 1);
+        });
     }
 
     public static string SubstringByIndex(string input, int startIndex, int endIndex)

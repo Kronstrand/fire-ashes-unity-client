@@ -223,22 +223,24 @@ public class Client
 
         if (completedMessage == inputOk)
         {
+            gameController.ClearCurrentMenu();
             gameController.AwaitingInput = false;
         }
         else if (completedMessage == inputInvalid)
         {
-            gameController.GrayActiveMove(Color.white);
             gameController.QueueString(GameController.FastText("Invalid Input"));
+            gameController.GrayActiveMove(Color.white);
             gameController.AwaitingInput = true;
         }
         else if (completedMessage == choice)
         {
+            gameController.ClearCurrentMenu();
             gameController.AwaitingInput = true;
         }
         else if (completedMessage == cancel)
         {
             gameController.AwaitingInput = false;
-            gameController.NegateActiveMove(); //what if the object hasn't been added yet, how to avoid that it is added?
+            gameController.NegateActiveMove();
         }
         else
             gameController.QueueString(completedMessage);
@@ -318,7 +320,7 @@ public class Client
             else if (completedMessage == cancel)
             {
                 gameController.AwaitingInput = false;
-                gameController.NegateActiveMove(); //what if the object hasn't been added yet, how to avoid that it is added?
+                gameController.NegateActiveMove();
             }
             else
                 gameController.QueueString(completedMessage);

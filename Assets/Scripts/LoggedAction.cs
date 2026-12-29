@@ -12,6 +12,7 @@ public class LoggedAction
     public bool IsShownInUI;
     public string Buffer;
     public TMP_Text UIText;
+    public Transform BeforeMenu;
     public bool AwaitingMoreText;
 
     public LoggedAction(string text, LogType type)
