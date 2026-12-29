@@ -22,6 +22,10 @@ public class GameController : MonoBehaviour
     public Client client;
     private GameObject content;
     public UnityEngine.UI.Image hpBox;
+    public UnityEngine.UI.Image targetHpBox;
+    [SerializeField] private GameObject targetHpPanel;
+    [SerializeField] private TMP_Text playerHpLabel;
+    [SerializeField] private TMP_Text targetHpLabel;
 
     public Queue<LoggedAction> IncommingActions = new Queue<LoggedAction>();
     List<LoggedAction> actionLog = new List<LoggedAction>();
@@ -41,7 +45,18 @@ public class GameController : MonoBehaviour
     static string possibleMovesIdentifierEnd = "$[pmend]";
     static string fastIdentifier = "$[fast]";
     static string fastIdentifierEnd = "$[fastend]";
-    static string hpIdentifier = "$[hp]";
+    const string hpIdentifier = "$[hp]";
+    const string targetHpIdentifier = "$[targethp]";
+    const string playerNameIdentifier = "$[setPlayerName]";
+    const string targetNameIdentifier = "$[setTargetName]";
+    const string targetPanelEnable = "$[targetpanelenable]";
+    const string targetPanelDisable = "$[targetpaneldisable]";
+    private static readonly Regex playerHpRegex = CreateHpRegex(hpIdentifier, "$[hpend]");
+    private static readonly Regex targetHpRegex = CreateHpRegex(targetHpIdentifier, "$[targethpend]");
+    private static readonly Regex playerNameRegex = CreateHpRegex(playerNameIdentifier, "$[setPlayerNameEnd]");
+    private static readonly Regex targetNameRegex = CreateHpRegex(targetNameIdentifier, "$[setTargetNameEnd]");
+    private static readonly Regex targetPanelRegex = new Regex(
+        Regex.Escape(targetPanelEnable) + "|" + Regex.Escape(targetPanelDisable));
     static string quitIdentifier = "$[quit]";
 
 
@@ -151,6 +166,10 @@ public class GameController : MonoBehaviour
             LoggedAction lastLoggedAction = IncommingActions.Last();
             if (lastLoggedAction.AwaitingMoreText)
             {
+                // A UI update isn't the written reply to the player's choice.
+                if (ConsumeLeadingUiCommands(ref text))
+                    return;
+
                 lastLoggedAction.Text += text;
                 lastLoggedAction.AwaitingMoreText = false;
                 return;
@@ -370,6 +389,48 @@ public class GameController : MonoBehaviour
         return exceedsWidth;
     }
 
+    private bool ConsumeLeadingUiCommands(ref string text)
+    {
+        while (TryConsumeUiCommand(ref text))
+        {
+            if (text.Length == 0)
+                return true;
+        }
+        return false;
+    }
+
+    private bool TryConsumeUiCommand(ref string text)
+    {
+        if (string.IsNullOrEmpty(text) || text[0] != '$')
+            return false;
+
+        if (text.StartsWith(hpIdentifier, StringComparison.Ordinal))
+        {
+            ChangeHp(ref text);
+        }
+        else if (text.StartsWith(targetHpIdentifier, StringComparison.Ordinal))
+        {
+            ChangeTargetHp(ref text);
+        }
+        else if (text.StartsWith(playerNameIdentifier, StringComparison.Ordinal))
+        {
+            ApplyHpCommand(ref text, playerNameRegex, SetPlayerName);
+        }
+        else if (text.StartsWith(targetNameIdentifier, StringComparison.Ordinal))
+        {
+            ApplyHpCommand(ref text, targetNameRegex, SetTargetName);
+        }
+        else if (text.StartsWith(targetPanelEnable, StringComparison.Ordinal) ||
+                 text.StartsWith(targetPanelDisable, StringComparison.Ordinal))
+        {
+            ChangeTargetPanel(ref text);
+        }
+        else
+            return false;
+
+        return true;
+    }
+
     public void DisplayNextText()
     {
         LoggedAction bufferedAction = actionLog.Where(l => !string.IsNullOrEmpty(l.Buffer)).FirstOrDefault();
@@ -387,10 +448,10 @@ public class GameController : MonoBehaviour
                     bufferedAction.UIText.text += SubstringByIndex(bufferedAction.Buffer, fastIdentifier.Length, indexOfFastIdentifierEnd);
                     bufferedAction.Buffer = bufferedAction.Buffer.Substring(indexOfFastIdentifierEnd + fastIdentifierEnd.Length);
                 }
-                //hp change
-                else if (bufferedAction.Buffer.Length >= hpIdentifier.Length && bufferedAction.Buffer.Substring(0, hpIdentifier.Length) == hpIdentifier)
+                else if (TryConsumeUiCommand(ref bufferedAction.Buffer))
                 {
-                    ChangeHp(ref bufferedAction.Buffer);
+                    lastRun = DateTime.Now;
+                    return;
                 }
                 //quit
                 else if (bufferedAction.Buffer.Length >= quitIdentifier.Length && bufferedAction.Buffer.Substring(0, quitIdentifier.Length) == quitIdentifier)
@@ -417,6 +478,12 @@ public class GameController : MonoBehaviour
             else
             {
                 ChangeHp(ref bufferedAction.Buffer);
+                ChangeTargetHp(ref bufferedAction.Buffer);
+                if (bufferedAction.Buffer.Contains(playerNameIdentifier))
+                    ApplyHpCommand(ref bufferedAction.Buffer, playerNameRegex, SetPlayerName);
+                if (bufferedAction.Buffer.Contains(targetNameIdentifier))
+                    ApplyHpCommand(ref bufferedAction.Buffer, targetNameRegex, SetTargetName);
+                ChangeTargetPanel(ref bufferedAction.Buffer);
 
                 bufferedAction.UIText.text += bufferedAction.Buffer.Replace(fastIdentifier, "").Replace(fastIdentifierEnd,"");
                 bufferedAction.Buffer = "";
@@ -430,6 +497,10 @@ public class GameController : MonoBehaviour
                 return;
 
             LoggedAction loggedAction = IncommingActions.Dequeue();
+
+            // Apply leading UI updates in queue order before allocating a text row.
+            if (loggedAction.Type == LogType.Text && ConsumeLeadingUiCommands(ref loggedAction.Text))
+                return;
 
             if (AwaitingInput)
                 actionLog.Insert(
@@ -450,18 +521,45 @@ public class GameController : MonoBehaviour
         FastFarward = false;
     }
 
-    private bool ChangeHp(ref string text)
+    private static Regex CreateHpRegex(string start, string end)
     {
-        string pattern = @"\$\[hp\](.*?)\$\[hpend\]"; //@"$[hp](.*?)$[hpend]";
-        Match match = Regex.Match(text, pattern);
-        if (match.Success)
+        // Consume an unmatched opening tag too, so playback can't stall on it.
+        return new Regex(Regex.Escape(start) + @"(?:([^$\r\n]*)" + Regex.Escape(end) + ")?");
+    }
+
+    private void ChangeHp(ref string text)
+    {
+        if (text.Contains(hpIdentifier))
+            ApplyHpCommand(ref text, playerHpRegex, SetPlayerHP);
+    }
+
+    private void ChangeTargetHp(ref string text)
+    {
+        if (text.Contains(targetHpIdentifier))
+            ApplyHpCommand(ref text, targetHpRegex, SetTargetHP);
+    }
+
+    public void SetPlayerName(string playerName) => playerHpLabel.text = playerName;
+
+    public void SetTargetName(string targetName) => targetHpLabel.text = targetName;
+
+    private void ChangeTargetPanel(ref string text)
+    {
+        text = targetPanelRegex.Replace(text, match =>
         {
-            string hpState = match.Groups[1].Value;
-            text = Regex.Replace(text, pattern, "");
-            SetPlayerHP(hpState);
-            return true;
-        }
-        return false;
+            targetHpPanel.SetActive(match.Value == targetPanelEnable);
+            return string.Empty;
+        }, FastFarward ? -1 : 1);
+    }
+
+    private void ApplyHpCommand(ref string text, Regex pattern, Action<string> apply)
+    {
+        text = pattern.Replace(text, match =>
+        {
+            if (match.Groups[1].Success)
+                apply(match.Groups[1].Value);
+            return string.Empty;
+        }, FastFarward ? -1 : 1);
     }
 
     public static string SubstringByIndex(string input, int startIndex, int endIndex)
@@ -484,15 +582,20 @@ public class GameController : MonoBehaviour
         return fastIdentifier + text + fastIdentifierEnd;
     }
 
-    public void SetPlayerHP(string hpState)
+    public void SetPlayerHP(string hpState) => SetHp(hpBox, hpState);
+
+    public void SetTargetHP(string hpState) => SetHp(targetHpBox, hpState);
+
+    private static void SetHp(UnityEngine.UI.Image bar, string hpState)
     {
+        if (bar == null || string.IsNullOrEmpty(hpState))
+            return;
+
         string[] parts = hpState.Split('/');
+        if (parts.Length != 2 || !int.TryParse(parts[0], out int current) ||
+            !int.TryParse(parts[1], out int maximum) || maximum <= 0)
+            return;
 
-        int currHp = int.Parse(parts[0]);
-        int totalHP = int.Parse(parts[1]);
-
-        float percentage = ((float)currHp / totalHP); // * 100
-
-        hpBox.fillAmount = percentage;
+        bar.fillAmount = Mathf.Clamp01((float)current / maximum);
     }
 }
