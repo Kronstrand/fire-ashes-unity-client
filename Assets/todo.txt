@@ -1,0 +1,37 @@
+next:
+
+description for players. (Generate or custom? Maybe both?)
+combat is resolved message.
+
+add message when playher joins combat (from room change etc)
+
+handle player death
+
+handle player leaving
+
+add feats:
+add vision tracker, so that people can see where their target is looking.
+add psycic stealth, people will no notice you when you look at them.
+add see who is looking at item. (move)
+
+when pickpocketing, and nothing is there, it should say so.
+
+
+-----
+
+fix relationship... lige nu kan en spiller ikke ændre sit forhold til den faction de er i.
+
+add content: Lily. A Diary entry explaining how Ezekiel tried to fix Lily's mentality, to reconsile with Elias. (It should be posiblt to fix lily and settle the conflict. (Neutral outcome) The caretaker can try to help (if he succeeds)
+
+
+add narrative paths + endings:
+- attack from the side through secret tunnel
+- flood them, and their hostages
+- fix her and bring her back to Elias, to end the war
+- become an ally and kill the mother machine
+
+
+create scroll of stealth that you get from the autrianum.
+
+
+when speaking, the character choice should be spoken to room?

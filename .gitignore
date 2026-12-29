@@ -1,0 +1,44 @@
+# Only track Unity project sources and selected repository files at the root.
+# Add exceptions here for future top-level tools or documentation.
+/*
+!/.gitignore
+!/.gitattributes
+!/README.md
+!/LICENSE
+!/Assets/
+!/Packages/
+!/ProjectSettings/
+
+# Unity-generated assets and local recovery files
+/Assets/AssetStoreTools*
+/Assets/StreamingAssets/aa
+/Assets/StreamingAssets/aa.meta
+/Assets/AddressableAssetsData/*/*.bin*
+/Assets/_Recovery/
+/Assets/_Recovery.meta
+/Assets/Plugins/Editor/JetBrains*
+*.csproj
+*.sln
+*.user
+*.tmp
+*.log
+*~
+*~.meta
+.DS_Store
+Thumbs.db
+desktop.ini
+.vs/
+.idea/
+.vscode/
+node_modules/
+
+# Local configuration and signing credentials
+.env
+.env.*
+*.keystore
+*.jks
+*.pfx
+*.p12
+*.key
+*.pem
+*.mobileprovision
