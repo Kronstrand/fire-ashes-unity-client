@@ -20,7 +20,14 @@ public class TextInput : MonoBehaviour
 
     void Start()
     {
+        // The canvas receives clicks only when a child hasn't handled them.
+        inputField.GetComponentInParent<Canvas>().gameObject.AddComponent<ClickToSkip>().input = this;
         inputField.ActivateInputField();
+    }
+
+    public void SkipText()
+    {
+        gameController.FastFarward = true;
     }
 
     void Update()
@@ -39,8 +46,7 @@ public class TextInput : MonoBehaviour
         }
         if (Input.GetKeyDown(KeyCode.DownArrow))
         {
-            Debug.Log("Arrow key was pressed once.");
-            gameController.FastFarward = true;
+            SkipText();
         }
         if (Input.GetKeyDown(KeyCode.Return))
         {
@@ -68,7 +74,7 @@ public class TextInput : MonoBehaviour
 
         if (userInput == "")
         {
-            gameController.FastFarward = true;
+            SkipText();
             return;
         }
 

@@ -32,6 +32,7 @@ public class GameController : MonoBehaviour
     private LoggedAction pendingMenu;
     private Transform currentMenu;
     private TMP_Text[] currentColumns;
+    private static readonly Regex choiceKey = new Regex(@"^([0-9]+|[a-zA-Z])\)");
     public bool InCombat { get; private set; }
     public bool AwaitingInput;
     public GameObject TextPrefab;
@@ -270,6 +271,9 @@ public class GameController : MonoBehaviour
             {
                 AddMovesToThreeColumns(lines, columns);
             }
+            var input = GetComponent<TextInput>();
+            foreach (var column in columns)
+                column.gameObject.AddComponent<MoveChoiceColumn>().Initialize(column, input);
             AwaitingInput = true;
             currentMenu = prefab.transform;
             currentColumns = columns;
@@ -307,7 +311,11 @@ public class GameController : MonoBehaviour
                 processedString += bufferString.Substring(0, 1);
                 bufferString = bufferString.Substring(1, bufferString.Length - 1);
             }
-            lines[i] = processedString;
+            // Add links after measuring the text so wrapped lines share one command.
+            Match key = choiceKey.Match(lines[i]);
+            lines[i] = key.Success
+                ? $"<link=\"{key.Groups[1].Value}\">{processedString}</link>"
+                : processedString;
         }
     }
 
@@ -323,6 +331,9 @@ public class GameController : MonoBehaviour
 
     public void ClearCurrentMenu()
     {
+        if (currentMenu != null)
+            foreach (var column in currentColumns)
+                column.GetComponent<MoveChoiceColumn>().enabled = false;
         pendingMenu = null;
         currentMenu = null;
         currentColumns = null;
@@ -334,7 +345,10 @@ public class GameController : MonoBehaviour
             return;
 
         foreach (var column in currentColumns)
+        {
+            column.GetComponent<MoveChoiceColumn>().enabled = color == Color.white;
             column.color = color;
+        }
 
         if (color == Color.white)
             AnchorPendingMessages();
