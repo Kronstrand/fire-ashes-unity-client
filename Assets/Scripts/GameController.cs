@@ -60,7 +60,8 @@ public class GameController : MonoBehaviour
         Regex.Escape(combatStart) + "|" + Regex.Escape(combatEnd));
     private static readonly Regex playerHpRegex = CreateHpRegex(hpIdentifier, "$[hpend]");
     private static readonly Regex targetHpRegex = CreateHpRegex(targetHpIdentifier, "$[targethpend]");
-    private static readonly Regex playerNameRegex = CreateHpRegex(playerNameIdentifier, "$[setPlayerNameEnd]");
+    private static readonly Regex playerNameRegex = CreateHpRegex(playerNameIdentifier, "$[setPlayerNameEnd]",
+        @"|\$\[nameinput(male|female|dualsoul)\]");
     private static readonly Regex targetNameRegex = CreateHpRegex(targetNameIdentifier, "$[setTargetNameEnd]");
     private static readonly Regex targetPanelRegex = new Regex(
         Regex.Escape(targetPanelEnable) + "|" + Regex.Escape(targetPanelDisable));
@@ -500,10 +501,10 @@ public class GameController : MonoBehaviour
         FastFarward = false;
     }
 
-    private static Regex CreateHpRegex(string start, string end)
+    private static Regex CreateHpRegex(string start, string end, string alternative = "")
     {
         // Consume an unmatched opening tag too, so playback can't stall on it.
-        return new Regex(Regex.Escape(start) + @"(?:([^$\r\n]*)" + Regex.Escape(end) + ")?");
+        return new Regex(Regex.Escape(start) + @"(?:([^$\r\n]*)" + Regex.Escape(end) + ")?" + alternative);
     }
 
     private string ApplyUiCommands(string text)
@@ -524,8 +525,15 @@ public class GameController : MonoBehaviour
             text = ApplyHpCommand(text, playerHpRegex, SetPlayerHP);
         if (text.Contains(targetHpIdentifier))
             text = ApplyHpCommand(text, targetHpRegex, SetTargetHP);
-        if (text.Contains(playerNameIdentifier))
-            text = ApplyHpCommand(text, playerNameRegex, SetPlayerName);
+        if (text.Contains(playerNameIdentifier) || text.Contains("$[nameinput"))
+            text = playerNameRegex.Replace(text, match =>
+            {
+                if (match.Groups[1].Success)
+                    SetPlayerName(match.Groups[1].Value);
+                else if (match.Groups[2].Success)
+                    ConfigurePlayerPanel("[Choose Random Name]", match.Groups[2].Value);
+                return string.Empty;
+            });
         if (text.Contains(targetNameIdentifier))
             text = ApplyHpCommand(text, targetNameRegex, SetTargetName);
 
@@ -536,7 +544,27 @@ public class GameController : MonoBehaviour
         });
     }
 
-    public void SetPlayerName(string playerName) => playerHpLabel.text = playerName;
+    private PlayerMenuButton playerMenuButton;
+
+    public void SetPlayerName(string playerName)
+    {
+        ConfigurePlayerPanel(string.IsNullOrWhiteSpace(playerName) ? string.Empty : playerName + " ▼");
+    }
+
+    private void ConfigurePlayerPanel(string label, string gender = null)
+    {
+        playerHpLabel.text = label;
+
+        if (playerMenuButton == null)
+        {
+            var panel = playerHpLabel.transform.parent.GetComponent<UnityEngine.UI.Image>();
+            playerMenuButton = panel.gameObject.AddComponent<PlayerMenuButton>();
+            playerMenuButton.Initialize(panel, playerHpLabel, GetComponent<TextInput>());
+        }
+
+        playerMenuButton.SetNameInput(gender);
+        playerMenuButton.enabled = label.Length > 0;
+    }
 
     public void SetTargetName(string targetName) => targetHpLabel.text = targetName;
 
