@@ -25,6 +25,7 @@ public class GameController : MonoBehaviour
     public UnityEngine.UI.Image targetHpBox;
     [SerializeField] private GameObject targetHpPanel;
     [SerializeField] private TMP_Text playerHpLabel;
+    private GameObject PlayerHpPanel => playerHpLabel.transform.parent.gameObject;
     [SerializeField] private TMP_Text targetHpLabel;
 
     public Queue<LoggedAction> IncommingActions = new Queue<LoggedAction>();
@@ -70,6 +71,7 @@ public class GameController : MonoBehaviour
 
     async void Awake()
     {
+        PlayerHpPanel.SetActive(false);
         scroller = GameObject.Find("Scrollbar Vertical").GetComponent<Scroller>();
         content = GameObject.Find("Content");
 
@@ -557,13 +559,15 @@ public class GameController : MonoBehaviour
 
         if (playerMenuButton == null)
         {
-            var panel = playerHpLabel.transform.parent.GetComponent<UnityEngine.UI.Image>();
+            var panel = PlayerHpPanel.GetComponent<UnityEngine.UI.Image>();
             playerMenuButton = panel.gameObject.AddComponent<PlayerMenuButton>();
             playerMenuButton.Initialize(panel, playerHpLabel, GetComponent<TextInput>());
         }
 
         playerMenuButton.SetNameInput(gender);
         playerMenuButton.enabled = label.Length > 0;
+        if (label.Length > 0)
+            PlayerHpPanel.SetActive(true);
     }
 
     public void SetTargetName(string targetName) => targetHpLabel.text = targetName;
@@ -598,20 +602,25 @@ public class GameController : MonoBehaviour
         return fastIdentifier + text + fastIdentifierEnd;
     }
 
-    public void SetPlayerHP(string hpState) => SetHp(hpBox, hpState);
+    public void SetPlayerHP(string hpState)
+    {
+        if (TrySetHp(hpBox, hpState))
+            PlayerHpPanel.SetActive(true);
+    }
 
-    public void SetTargetHP(string hpState) => SetHp(targetHpBox, hpState);
+    public void SetTargetHP(string hpState) => TrySetHp(targetHpBox, hpState);
 
-    private static void SetHp(UnityEngine.UI.Image bar, string hpState)
+    private static bool TrySetHp(UnityEngine.UI.Image bar, string hpState)
     {
         if (bar == null || string.IsNullOrEmpty(hpState))
-            return;
+            return false;
 
         string[] parts = hpState.Split('/');
         if (parts.Length != 2 || !int.TryParse(parts[0], out int current) ||
             !int.TryParse(parts[1], out int maximum) || maximum <= 0)
-            return;
+            return false;
 
         bar.fillAmount = Mathf.Clamp01((float)current / maximum);
+        return true;
     }
 }
