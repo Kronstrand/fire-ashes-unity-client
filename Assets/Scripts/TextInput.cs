@@ -11,6 +11,67 @@ public class TextInput : MonoBehaviour
 
     public TMP_InputField inputField;
     private bool isFullscreenForced = false;
+    private bool touchInput;
+
+#if UNITY_WEBGL && !UNITY_EDITOR
+    [System.Runtime.InteropServices.DllImport("__Internal")]
+    private static extern int InstallCommandField(string receiver);
+    [System.Runtime.InteropServices.DllImport("__Internal")]
+    private static extern void PositionCommandField(float x, float y, float width, float height);
+    [System.Runtime.InteropServices.DllImport("__Internal")]
+    private static extern void RemoveCommandField();
+    [System.Runtime.InteropServices.DllImport("__Internal")]
+    private static extern void SetCommandDraft(string value);
+
+    private readonly Vector3[] corners = new Vector3[4];
+    private Rect lastBounds;
+    private bool previousCapture;
+    private IPadCommandKeyboard ipadKeyboard;
+
+    [UnityEngine.Scripting.Preserve]
+    public void EnableIPadKeyboard()
+    {
+        if (ipadKeyboard == null)
+            ipadKeyboard = new IPadCommandKeyboard(this);
+        ipadKeyboard.Enable();
+    }
+
+    [UnityEngine.Scripting.Preserve]
+    public void DisableIPadKeyboard() => ipadKeyboard?.Disable();
+
+    private void LateUpdate()
+    {
+        if (!touchInput || Screen.width == 0 || Screen.height == 0)
+            return;
+
+        // The command field is on a screen-space overlay canvas.
+        ((RectTransform)inputField.transform).GetWorldCorners(corners);
+        var bounds = Rect.MinMaxRect(corners[0].x / Screen.width, 1 - corners[2].y / Screen.height,
+            corners[2].x / Screen.width, 1 - corners[0].y / Screen.height);
+        if (bounds == lastBounds)
+            return;
+        lastBounds = bounds;
+        ipadKeyboard?.RefreshDraftAlignment();
+        PositionCommandField(bounds.x, bounds.y, bounds.width, bounds.height);
+    }
+
+    [UnityEngine.Scripting.Preserve]
+    public void SaveBrowserDraft(string command) => inputField.text = command;
+
+    [UnityEngine.Scripting.Preserve]
+    public void SubmitBrowserCommand() => AcceptStringInput("");
+
+    private void OnDestroy()
+    {
+        if (!touchInput)
+            return;
+        ipadKeyboard?.Dispose();
+        RemoveCommandField();
+        if (inputField != null)
+            inputField.onValueChanged.RemoveListener(SetCommandDraft);
+        WebGLInput.captureAllKeyboardInput = previousCapture;
+    }
+#endif
 
 
     void Awake()
@@ -22,7 +83,21 @@ public class TextInput : MonoBehaviour
     {
         // The canvas receives clicks only when a child hasn't handled them.
         inputField.GetComponentInParent<Canvas>().gameObject.AddComponent<ClickToSkip>().input = this;
-        inputField.ActivateInputField();
+#if UNITY_WEBGL && !UNITY_EDITOR
+        touchInput = InstallCommandField(gameObject.name) != 0;
+        if (touchInput)
+        {
+            previousCapture = WebGLInput.captureAllKeyboardInput;
+            WebGLInput.captureAllKeyboardInput = false;
+            inputField.onValueChanged.AddListener(SetCommandDraft);
+            return;
+        }
+#elif (UNITY_IOS || UNITY_ANDROID) && !UNITY_EDITOR
+        touchInput = true;
+        inputField.onSubmit.AddListener(_ => AcceptStringInput(""));
+#endif
+        if (!touchInput)
+            inputField.ActivateInputField();
     }
 
     public void SkipText()
@@ -32,10 +107,10 @@ public class TextInput : MonoBehaviour
 
     void Update()
     {
+        if (touchInput)
+            return;
         if (!isFullscreenForced && Input.GetMouseButtonDown(0))
-        {
             ForceFullscreenIfMaximized();
-        }
         if (Input.anyKeyDown)
         {
             if (!isFullscreenForced)
@@ -102,7 +177,8 @@ public class TextInput : MonoBehaviour
     void ResetInputField()
     {
         inputField.text = null;
-        inputField.ActivateInputField();
+        if (!touchInput)
+            inputField.ActivateInputField();
     }
 
     private void ForceFullscreenIfMaximized()
